@@ -1,9 +1,17 @@
 import { Resend } from 'resend';
 import { prisma } from './db';
 import { marked } from 'marked';
+import { generateDailyBrief } from './providers/summary';
 
 export async function sendDigest(userId: string, email: string) {
   console.log(`[sendDigest] Starting email delivery process for ${email}...`);
+  const generated = await generateDailyBrief(userId);
+  if (!generated) {
+    console.log('[sendDigest] No new findings; skipping email.');
+    return { success: true, skipped: true, reason: 'no_new_findings' } as const;
+  }
+  const { brief, findingIds } = generated;
+
   const resendKey = process.env.RESEND_API_KEY;
 
   if (!resendKey) {
@@ -12,25 +20,8 @@ export async function sendDigest(userId: string, email: string) {
 
   const resend = new Resend(resendKey);
 
-  // 1. Fetch latest brief for the user
-  const latestBrief = await prisma.dailyBrief.findFirst({
-    where: { userId },
-    orderBy: { createdAt: 'desc' }
-  });
-
-  if (!latestBrief) {
-    console.log('[sendDigest] No brief found to send.');
-    return { success: false, error: 'No briefs generated yet.' };
-  }
-
-  // 2. Fetch pending findings to mark as delivered
-  const pendingFindings = await prisma.finding.findMany({
-    where: { delivered: false, holding: { userId } },
-    select: { id: true }
-  });
-
-  // 3. Render HTML
-  const htmlContent = await marked.parse(latestBrief.content);
+  // Render the exact brief generated for this delivery, never a previous saved row.
+  const htmlContent = await marked.parse(brief.content);
 
   // Provide basic styling for email clients
   const styledHtml = `
@@ -47,7 +38,7 @@ export async function sendDigest(userId: string, email: string) {
     </html>
   `;
 
-  const dateStr = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  const dateStr = brief.createdAt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
   const subject = `coranto Dispatch - ${dateStr}`;
 
   console.log(`[sendDigest] Dispatching email to ${email}...`);
@@ -65,17 +56,19 @@ export async function sendDigest(userId: string, email: string) {
     throw new Error(error.message);
   }
 
-  console.log(`[sendDigest] Successfully sent email. ID: ${data?.id}`);
+  if (!data?.id) {
+    throw new Error('Resend did not return an accepted email ID.');
+  }
+  console.log(`[sendDigest] Successfully sent email. ID: ${data.id}`);
 
   // 5. Mark as delivered
-  if (pendingFindings.length > 0) {
-    const findingIds = pendingFindings.map(f => f.id);
+  if (findingIds.length > 0) {
     await prisma.finding.updateMany({
-      where: { id: { in: findingIds } },
+      where: { id: { in: findingIds }, delivered: false, holding: { userId } },
       data: { delivered: true }
     });
     console.log(`[sendDigest] Marked ${findingIds.length} findings as delivered.`);
   }
 
-  return { success: true, emailId: data?.id };
+  return { success: true, skipped: false, emailId: data.id } as const;
 }

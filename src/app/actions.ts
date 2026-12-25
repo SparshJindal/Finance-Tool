@@ -583,7 +583,6 @@ export async function triggerNewsIngestionPhase2(formData: FormData) {
 }
 
 import { sendDigest } from '@/lib/email'
-import { generateDailyBrief } from '@/lib/providers/summary'
 
 export async function triggerSendDigest() {
   const session = await auth()
@@ -592,9 +591,7 @@ export async function triggerSendDigest() {
   const email = session.user.email
 
   try {
-    await generateDailyBrief(userId)
-    const res = await sendDigest(userId, email)
-    return res
+    return await sendDigest(userId, email)
   } catch (err: any) {
     console.error(err)
     return { success: false, error: err.message }

@@ -383,7 +383,7 @@ ${contextStr}
   const parsed = JSON.parse(responseText);
   const brief = parsed?.brief;
 
-  if (typeof brief === 'string' && brief.length > 0) {
+  if (typeof brief === 'string' && brief.trim().length > 0) {
     const briefDoc = await prisma.dailyBrief.create({
       data: {
         userId,
@@ -391,9 +391,10 @@ ${contextStr}
       }
     });
     console.log(`[generateDailyBrief] Saved daily brief.`);
-    return briefDoc;
+    // Only acknowledge findings actually supplied to the brief generator.
+    return { brief: briefDoc, findingIds: cappedFindings.map(f => f.id) };
   }
-  return null;
+  throw new Error('Daily brief generation returned empty or invalid content.');
 }
 
 export async function generateHoldingCaption(

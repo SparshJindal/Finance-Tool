@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { sendDigest } from '@/lib/email';
-import { generateDailyBrief } from '@/lib/providers/summary';
 import { prisma } from '@/lib/db';
 
 export const maxDuration = 300; // Allow Vercel up to 5 minutes
@@ -31,15 +30,7 @@ async function handleDigest(request: Request) {
     const results = [];
     for (const user of users) {
       if (!user.email) continue;
-      await generateDailyBrief(user.id);
       const result = await sendDigest(user.id, user.email);
-
-      // Mark unread/undelivered findings for this user as delivered
-      await prisma.finding.updateMany({
-        where: { delivered: false, holding: { userId: user.id } },
-        data: { delivered: true }
-      });
-
       results.push({ email: user.email, result });
     }
 
